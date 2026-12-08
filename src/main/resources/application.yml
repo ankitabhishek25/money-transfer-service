@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: money-transfer-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/money_transfer}
+    username: ${DB_USERNAME:money_transfer}
+    password: ${DB_PASSWORD:money_transfer}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+exchange-rate:
+  base-url: ${EXCHANGE_RATE_BASE_URL:http://localhost:8081}
+  timeout-millis: ${EXCHANGE_RATE_TIMEOUT_MILLIS:3000}

@@ -1,0 +1,8 @@
+package com.example.moneytransfer.domain.exception;
+
+public class InvalidMoneyException extends DomainException {
+
+    public InvalidMoneyException(String message) {
+        super(message);
+    }
+}
