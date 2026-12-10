@@ -110,6 +110,9 @@ erDiagram
 
 ## API
 
+Interactive Swagger UI is available at `http://localhost:8080/swagger-ui/index.html`.
+The generated OpenAPI document is available at `http://localhost:8080/v3/api-docs`.
+
 ### Create User
 
 `POST /api/v1/users`
