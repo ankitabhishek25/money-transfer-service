@@ -3,7 +3,6 @@ package com.example.moneytransfer.domain.valueobject;
 import com.example.moneytransfer.domain.exception.InvalidMoneyException;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.Objects;
 
 public record Money(BigDecimal amount, CurrencyCode currency) {
@@ -15,7 +14,11 @@ public record Money(BigDecimal amount, CurrencyCode currency) {
             throw new InvalidMoneyException("Money amount must not be negative");
         }
         int scale = currency.defaultFractionDigits();
-        amount = amount.setScale(scale, RoundingMode.HALF_UP);
+        if (amount.scale() > scale) {
+            throw new InvalidMoneyException(
+                    "Amount must not have more than " + scale + " decimal places for " + currency.value());
+        }
+        amount = amount.setScale(scale);
     }
 
     public static Money of(String amount, String currency) {

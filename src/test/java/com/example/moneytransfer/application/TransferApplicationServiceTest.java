@@ -2,6 +2,7 @@ package com.example.moneytransfer.application;
 
 import com.example.moneytransfer.application.dto.TransferCommand;
 import com.example.moneytransfer.application.dto.TransferResult;
+import com.example.moneytransfer.application.exception.DuplicateResourceException;
 import com.example.moneytransfer.application.exception.ExchangeRateUnavailableException;
 import com.example.moneytransfer.application.exception.ResourceNotFoundException;
 import com.example.moneytransfer.application.port.out.AccountRepositoryPort;
@@ -11,6 +12,7 @@ import com.example.moneytransfer.application.port.out.IdGeneratorPort;
 import com.example.moneytransfer.application.port.out.TransferRepositoryPort;
 import com.example.moneytransfer.application.service.TransferApplicationService;
 import com.example.moneytransfer.application.service.LockedTransferExecutor;
+import com.example.moneytransfer.domain.exception.InvalidMoneyException;
 import com.example.moneytransfer.domain.exception.TransferLimitExceededException;
 import com.example.moneytransfer.domain.model.Account;
 import com.example.moneytransfer.domain.model.Transfer;
@@ -183,5 +185,94 @@ class TransferApplicationServiceTest {
         assertEquals(new BigDecimal("110.00"), result.destinationAmount());
         assertEquals(Money.of("4900", "EUR"), source.balance());
         assertEquals(Money.of("210.00", "USD"), usdDestination.balance());
+    }
+
+    @Test
+    void processesTransferWhenIdempotencyKeyIsNew() {
+        when(transfers.findByIdempotencyKey("KEY-NEW")).thenReturn(Optional.empty());
+        when(accounts.findById(AccountId.of("ACC-1"))).thenReturn(Optional.of(source));
+        when(accounts.findById(AccountId.of("ACC-2"))).thenReturn(Optional.of(destination));
+        when(accounts.findByIdForUpdate(anyList())).thenReturn(List.of(source, destination));
+        when(transfers.findSuccessfulBySourceAccountAndPeriod(any(), any(), any()))
+                .thenReturn(List.of());
+        when(transfers.save(any(Transfer.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        TransferResult result = service.transfer(
+                new TransferCommand("ACC-1", "ACC-2", new BigDecimal("100"), "KEY-NEW"));
+
+        assertEquals("TR-1", result.id());
+        verify(transfers).findByIdempotencyKey("KEY-NEW");
+        verify(transfers).save(org.mockito.ArgumentMatchers.argThat(
+                transfer -> "KEY-NEW".equals(transfer.idempotencyKey())));
+    }
+
+    @Test
+    void identicalIdempotentRequestReturnsOriginalTransfer() {
+        Transfer original = storedTransfer("ACC-1", "ACC-2", "100.00");
+        when(transfers.findByIdempotencyKey("KEY-1")).thenReturn(Optional.of(original));
+
+        TransferResult result = service.transfer(
+                new TransferCommand("ACC-1", "ACC-2", new BigDecimal("100"), "KEY-1"));
+
+        assertEquals("TR-ORIGINAL", result.id());
+        verify(accounts, never()).findById(any());
+        verify(accounts, never()).findByIdForUpdate(anyList());
+        verify(transfers, never()).save(any());
+    }
+
+    @Test
+    void rejectsIdempotencyKeyReusedWithDifferentSource() {
+        when(transfers.findByIdempotencyKey("KEY-1"))
+                .thenReturn(Optional.of(storedTransfer("ACC-1", "ACC-2", "100.00")));
+
+        assertThrows(DuplicateResourceException.class,
+                () -> service.transfer(new TransferCommand(
+                        "ACC-3", "ACC-2", new BigDecimal("100"), "KEY-1")));
+        verify(transfers, never()).save(any());
+    }
+
+    @Test
+    void rejectsIdempotencyKeyReusedWithDifferentDestination() {
+        when(transfers.findByIdempotencyKey("KEY-1"))
+                .thenReturn(Optional.of(storedTransfer("ACC-1", "ACC-2", "100.00")));
+
+        assertThrows(DuplicateResourceException.class,
+                () -> service.transfer(new TransferCommand(
+                        "ACC-1", "ACC-3", new BigDecimal("100"), "KEY-1")));
+        verify(transfers, never()).save(any());
+    }
+
+    @Test
+    void rejectsIdempotencyKeyReusedWithDifferentAmount() {
+        when(transfers.findByIdempotencyKey("KEY-1"))
+                .thenReturn(Optional.of(storedTransfer("ACC-1", "ACC-2", "100.00")));
+
+        assertThrows(DuplicateResourceException.class,
+                () -> service.transfer(new TransferCommand(
+                        "ACC-1", "ACC-2", new BigDecimal("500"), "KEY-1")));
+        verify(transfers, never()).save(any());
+    }
+
+    @Test
+    void rejectsExcessPrecisionOnIdenticalIdempotentRequest() {
+        when(transfers.findByIdempotencyKey("KEY-1"))
+                .thenReturn(Optional.of(storedTransfer("ACC-1", "ACC-2", "100.00")));
+
+        assertThrows(InvalidMoneyException.class,
+                () -> service.transfer(new TransferCommand(
+                        "ACC-1", "ACC-2", new BigDecimal("100.001"), "KEY-1")));
+    }
+
+    private Transfer storedTransfer(String sourceId, String destinationId, String amount) {
+        return Transfer.completed(
+                new com.example.moneytransfer.domain.valueobject.TransferId("TR-ORIGINAL"),
+                AccountId.of(sourceId),
+                AccountId.of(destinationId),
+                Money.of(amount, "EUR"),
+                Money.of(amount, "EUR"),
+                null,
+                Instant.parse("2026-12-08T10:00:00Z"),
+                "KEY-1");
     }
 }

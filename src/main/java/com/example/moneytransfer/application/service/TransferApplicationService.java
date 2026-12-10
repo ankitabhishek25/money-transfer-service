@@ -2,6 +2,7 @@ package com.example.moneytransfer.application.service;
 
 import com.example.moneytransfer.application.dto.TransferCommand;
 import com.example.moneytransfer.application.dto.TransferResult;
+import com.example.moneytransfer.application.exception.DuplicateResourceException;
 import com.example.moneytransfer.application.exception.ResourceNotFoundException;
 import com.example.moneytransfer.application.port.in.TransferUseCase;
 import com.example.moneytransfer.application.port.out.AccountRepositoryPort;
@@ -46,7 +47,12 @@ public class TransferApplicationService implements TransferUseCase {
                 && !command.idempotencyKey().isBlank()) {
             var existing = transfers.findByIdempotencyKey(command.idempotencyKey());
             if (existing.isPresent()) {
-                return toResult(existing.get());
+                Transfer transfer = existing.get();
+                if (!isSameRequest(transfer, command)) {
+                    throw new DuplicateResourceException(
+                            "Idempotency key has already been used with different transfer details");
+                }
+                return toResult(transfer);
             }
         }
 
@@ -73,6 +79,15 @@ public class TransferApplicationService implements TransferUseCase {
                 sourceAmount,
                 exchangeRate,
                 command.idempotencyKey());
+    }
+
+    private boolean isSameRequest(Transfer transfer, TransferCommand command) {
+        if (!transfer.sourceAccountId().value().equals(command.sourceAccountId())
+                || !transfer.destinationAccountId().value().equals(command.destinationAccountId())) {
+            return false;
+        }
+        Money requestedAmount = new Money(command.amount(), transfer.sourceAmount().currency());
+        return transfer.sourceAmount().amount().compareTo(requestedAmount.amount()) == 0;
     }
 
     @Override
